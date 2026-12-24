@@ -13,7 +13,7 @@
     <main class="shell">
       <header class="brand">
         <div>
-          <div class="eyebrow">صفحه میزبان</div>
+          <div class="eyebrow" id="game-label">صفحه میزبان</div>
           <h1>دورهمی</h1>
         </div>
         <a class="btn btn-ghost" href="/">خانه</a>
@@ -28,7 +28,12 @@
         </aside>
         <section class="panel">
           <h2>مهمان‌ها دور هم جمع شوند</h2>
-          <p class="muted">هر کس با گوشی خودش وارد می‌شود. وقتی همه آمدند، بازی را شروع کنید.</p>
+          <p class="muted" id="lobby-help">هر کس با گوشی خودش وارد می‌شود. بازی را از همین صفحه عوض کنید.</p>
+          <div class="game-switch" id="game-switch">
+            <button type="button" class="chip" data-game="trivia">مسابقه</button>
+            <button type="button" class="chip" data-game="pantomime">پانتومیم</button>
+            <button type="button" class="chip" data-game="drawful">نقاشی قلابی</button>
+          </div>
           <div id="players" class="player-grid"></div>
           <div class="actions">
             <button id="start" class="btn btn-gold" disabled>شروع بازی</button>
@@ -38,7 +43,7 @@
         </section>
       </section>
 
-      <section id="game" class="panel hidden">
+      <section id="trivia" class="panel hidden">
         <div class="eyebrow" id="progress">سؤال ۱ از ۱۰</div>
         <div class="timer" aria-hidden="true"><span id="timer-bar"></span></div>
         <div class="question">
@@ -52,12 +57,42 @@
         </div>
       </section>
 
+      <section id="pantomime" class="panel hidden">
+        <div class="eyebrow" id="panto-progress">نوبت ۱</div>
+        <div class="timer" aria-hidden="true"><span id="panto-timer"></span></div>
+        <div class="stage">
+          <div id="actor-card" class="actor-card"></div>
+          <h2 id="panto-title">پانتومیم شروع شد</h2>
+          <p id="panto-help" class="muted">کلمه فقط روی گوشی بازیگر است. بقیه حدس بزنند.</p>
+          <div id="panto-guesses" class="scoreboard"></div>
+        </div>
+        <div class="actions">
+          <button id="panto-next" class="btn btn-gold">نمایش جواب</button>
+        </div>
+      </section>
+
+      <section id="drawful" class="panel hidden">
+        <div class="eyebrow" id="draw-progress">نقاشی قلابی</div>
+        <div class="timer" aria-hidden="true"><span id="draw-timer"></span></div>
+        <div class="stage">
+          <h2 id="draw-title">همه دارند می‌کشند</h2>
+          <p id="draw-help" class="muted">هر کس صحنه خودش را روی گوشی می‌کشد.</p>
+          <canvas id="host-canvas" class="host-canvas hidden" width="720" height="720"></canvas>
+          <div id="draw-titles" class="choice-grid host-choices"></div>
+          <div id="draw-status" class="muted"></div>
+        </div>
+        <div class="actions">
+          <button id="draw-next" class="btn btn-gold">ادامه</button>
+        </div>
+      </section>
+
       <section id="finale" class="panel hidden">
         <div class="eyebrow">پایان دورهمی</div>
         <h2 id="winner">برنده امشب</h2>
         <div id="final-scores" class="scoreboard"></div>
         <div class="actions">
           <button id="again" class="btn btn-gold">یک دور دیگر</button>
+          <a class="btn btn-ghost" href="/">انتخاب بازی دیگر</a>
         </div>
       </section>
     </main>

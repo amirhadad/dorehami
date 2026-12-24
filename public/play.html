@@ -40,7 +40,7 @@
       <section id="wait" class="phone-card hidden">
         <div id="me"></div>
         <h2>منتظر شروع باشید</h2>
-        <p class="muted">نگاهتان به صفحه بزرگ باشد. سؤال‌ها آنجا نشان داده می‌شوند.</p>
+        <p class="muted" id="wait-help">نگاهتان به صفحه بزرگ باشد.</p>
       </section>
 
       <section id="answer" class="phone-card hidden">
@@ -48,6 +48,54 @@
         <h2 id="phone-prompt">جواب را انتخاب کنید</h2>
         <div id="phone-choices" class="choice-grid"></div>
         <div id="lock" class="status-banner hidden">جواب شما ثبت شد. منتظر بقیه بمانید.</div>
+      </section>
+
+      <section id="actor" class="phone-card hidden">
+        <div class="eyebrow">نوبت شماست</div>
+        <h2 id="actor-prompt">...</h2>
+        <p class="muted">حرف نزنید. فقط با حرکت بازی کنید تا بقیه حدس بزنند.</p>
+      </section>
+
+      <section id="guess" class="phone-card hidden">
+        <div class="eyebrow">پانتومیم</div>
+        <h2 id="guess-actor">حدس بزنید</h2>
+        <label class="field">
+          حدس شما
+          <input id="guess-input" maxlength="60" placeholder="کلمه یا حرکت را بنویسید" />
+        </label>
+        <button id="guess-btn" class="btn btn-gold" style="width:100%">ثبت حدس</button>
+        <div id="guess-lock" class="status-banner hidden">حدس شما ثبت شد.</div>
+      </section>
+
+      <section id="draw" class="phone-card hidden">
+        <div class="eyebrow">نقاشی قلابی</div>
+        <h2 id="draw-prompt">صحنه را بکشید</h2>
+        <canvas id="phone-canvas" class="phone-canvas" width="640" height="640"></canvas>
+        <div class="draw-tools">
+          <button type="button" class="swatch" data-color="#2a1a0c" style="background:#2a1a0c"></button>
+          <button type="button" class="swatch" data-color="#9b2335" style="background:#9b2335"></button>
+          <button type="button" class="swatch" data-color="#1f7a6b" style="background:#1f7a6b"></button>
+          <button type="button" class="swatch" data-color="#234e86" style="background:#234e86"></button>
+          <button type="button" class="btn btn-ghost" id="clear-draw">پاک کردن</button>
+        </div>
+        <button id="submit-draw" class="btn btn-gold" style="width:100%;margin-top:12px;">ثبت نقاشی</button>
+      </section>
+
+      <section id="title" class="phone-card hidden">
+        <div class="eyebrow">عنوان جعلی</div>
+        <h2>این نقاشی به نظر شما چیست؟</h2>
+        <p class="muted">یک عنوان دروغی و بامزه بنویسید. عنوان واقعی را لو ندهید.</p>
+        <label class="field">
+          عنوان شما
+          <input id="title-input" maxlength="48" placeholder="مثلاً دایی سوار سماور" />
+        </label>
+        <button id="title-btn" class="btn btn-gold" style="width:100%">ثبت عنوان</button>
+      </section>
+
+      <section id="vote" class="phone-card hidden">
+        <div class="eyebrow">رأی</div>
+        <h2>عنوان واقعی کدام است؟</h2>
+        <div id="vote-choices" class="choice-grid"></div>
       </section>
 
       <section id="result" class="phone-card hidden">
