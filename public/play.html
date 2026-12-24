@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ورود به دورهمی</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <main class="phone">
+      <header class="brand">
+        <div>
+          <div class="eyebrow">گوشی بازیکن</div>
+          <h1>دورهمی</h1>
+        </div>
+      </header>
+
+      <section id="join" class="phone-card">
+        <h2>وارد جمع شوید</h2>
+        <p class="muted">نام خود را بنویسید و یک آواتار انتخاب کنید.</p>
+        <label class="field">
+          کد اتاق
+          <input id="code" maxlength="4" autocomplete="off" />
+        </label>
+        <label class="field">
+          نام شما
+          <input id="name" maxlength="18" placeholder="مثلاً مریم" />
+        </label>
+        <div class="field">
+          آواتار
+          <div id="avatars" class="avatar-grid"></div>
+        </div>
+        <button id="join-btn" class="btn btn-gold" style="width:100%">ورود به بازی</button>
+        <div id="join-error" class="status-banner bad hidden"></div>
+      </section>
+
+      <section id="wait" class="phone-card hidden">
+        <div id="me"></div>
+        <h2>منتظر شروع باشید</h2>
+        <p class="muted">نگاهتان به صفحه بزرگ باشد. سؤال‌ها آنجا نشان داده می‌شوند.</p>
+      </section>
+
+      <section id="answer" class="phone-card hidden">
+        <div class="eyebrow" id="phone-progress">سؤال</div>
+        <h2 id="phone-prompt">جواب را انتخاب کنید</h2>
+        <div id="phone-choices" class="choice-grid"></div>
+        <div id="lock" class="status-banner hidden">جواب شما ثبت شد. منتظر بقیه بمانید.</div>
+      </section>
+
+      <section id="result" class="phone-card hidden">
+        <div id="result-banner" class="status-banner"></div>
+        <p class="muted">امتیاز شما: <strong id="score">۰</strong></p>
+      </section>
+    </main>
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/js/play.js"></script>
+  </body>
+</html>

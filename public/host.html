@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>میزبان دورهمی</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="brand">
+        <div>
+          <div class="eyebrow">صفحه میزبان</div>
+          <h1>دورهمی</h1>
+        </div>
+        <a class="btn btn-ghost" href="/">خانه</a>
+      </header>
+
+      <section id="lobby" class="host-layout">
+        <aside class="qr-box">
+          <div>برای ورود، این QR را اسکن کنید</div>
+          <img id="qr" alt="کد QR ورود به بازی" />
+          <div class="muted" style="color:#6b5340;margin-top:10px;">یا کد اتاق را وارد کنید</div>
+          <div id="code" class="room-code">----</div>
+        </aside>
+        <section class="panel">
+          <h2>مهمان‌ها دور هم جمع شوند</h2>
+          <p class="muted">هر کس با گوشی خودش وارد می‌شود. وقتی همه آمدند، بازی را شروع کنید.</p>
+          <div id="players" class="player-grid"></div>
+          <div class="actions">
+            <button id="start" class="btn btn-gold" disabled>شروع بازی</button>
+          </div>
+          <div id="host-error" class="status-banner bad hidden"></div>
+          <div id="local-warning" class="status-banner hidden">برای اسکن با گوشی، همین صفحه را از نشانی اینترنتی بازی باز کنید. QR روی localhost برای گوشی کار نمی‌کند.</div>
+        </section>
+      </section>
+
+      <section id="game" class="panel hidden">
+        <div class="eyebrow" id="progress">سؤال ۱ از ۱۰</div>
+        <div class="timer" aria-hidden="true"><span id="timer-bar"></span></div>
+        <div class="question">
+          <h2 id="prompt">...</h2>
+          <div id="choices" class="choice-grid host-choices"></div>
+          <p id="note" class="muted hidden"></p>
+        </div>
+        <div id="answered" class="muted"></div>
+        <div class="actions">
+          <button id="next" class="btn btn-gold hidden">سؤال بعدی</button>
+        </div>
+      </section>
+
+      <section id="finale" class="panel hidden">
+        <div class="eyebrow">پایان دورهمی</div>
+        <h2 id="winner">برنده امشب</h2>
+        <div id="final-scores" class="scoreboard"></div>
+        <div class="actions">
+          <button id="again" class="btn btn-gold">یک دور دیگر</button>
+        </div>
+      </section>
+    </main>
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/js/host.js"></script>
+  </body>
+</html>
