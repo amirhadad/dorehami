@@ -1,5 +1,8 @@
 import { avatarSvg } from "./avatars.js";
 import { paintStrokes } from "./canvas.js";
+import { announceState } from "./host-voice.js";
+import { renderLiveTotals, renderScoreboard, winnerHeadline } from "./scores.js";
+import "./music.js";
 
 const socket = io();
 const params = new URLSearchParams(location.search);
@@ -29,9 +32,13 @@ const els = {
   gameSwitch: document.getElementById("game-switch"),
   progress: document.getElementById("progress"),
   prompt: document.getElementById("prompt"),
-  choices: document.getElementById("choices"),
+  triviaStatus: document.getElementById("trivia-status"),
+  answers: document.getElementById("answers"),
   note: document.getElementById("note"),
   answered: document.getElementById("answered"),
+  liveScores: document.getElementById("live-scores"),
+  roundBanner: document.getElementById("round-banner"),
+  triviaScores: document.getElementById("trivia-scores"),
   next: document.getElementById("next"),
   timerBar: document.getElementById("timer-bar"),
   pantoProgress: document.getElementById("panto-progress"),
@@ -68,6 +75,14 @@ function faNum(value) {
   return String(value).replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[digit]);
 }
 
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function minPlayers(game) {
   return game === "trivia" ? 1 : 2;
 }
@@ -78,7 +93,7 @@ function renderPlayers(state) {
       (player) => `
         <article class="player-chip ${player.connected ? "" : "offline"}">
           ${avatarSvg(player.avatar, 72)}
-          <strong>${player.name}</strong>
+          <strong>${escapeHtml(player.name)}</strong>
         </article>
       `,
     )
@@ -91,36 +106,46 @@ function renderPlayers(state) {
   els.gameLabel.textContent = GAME_LABELS[state.game] || "صفحه میزبان";
 }
 
-function renderChoices(question, reveal) {
-  els.choices.innerHTML = question.choices
-    .map((choice, index) => {
-      const state = !reveal ? "" : index === question.answer ? "correct" : "wrong";
-      return `<div class="choice ${state}">${choice}</div>`;
-    })
-    .join("");
-}
-
-function renderScores(players) {
-  return [...players]
-    .sort((a, b) => b.score - a.score)
+function renderTriviaStatus(state) {
+  els.triviaStatus.innerHTML = state.players
     .map(
-      (player, index) => `
-        <div class="score-row">
-          <div class="who">
-            ${avatarSvg(player.avatar, 48)}
-            <div>
-              <strong>${faNum(index + 1)}. ${player.name}</strong>
-              <div class="muted">${player.lastGain ? "امتیاز این دور" : "این دور امتیازی نگرفت"}</div>
-            </div>
-          </div>
-          <div>
-            <div>${faNum(player.score)}</div>
-            <div class="gain">${player.lastGain ? `+${faNum(player.lastGain)}` : ""}</div>
-          </div>
-        </div>
+      (player) => `
+        <article class="player-chip ${player.connected ? "" : "offline"} ${player.answered ? "ready" : ""}">
+          ${avatarSvg(player.avatar, 64)}
+          <strong>${escapeHtml(player.name)}</strong>
+          <span>${player.answered ? (state.phase === "vote" ? "رأی داد" : "جواب داد") : "منتظر"}</span>
+        </article>
       `,
     )
     .join("");
+}
+
+function renderTriviaAnswers(state) {
+  const answers = state.hostAnswers || [];
+  if (!answers.length) {
+    els.answers.innerHTML = "";
+    return;
+  }
+  const reveal = state.phase === "reveal";
+  els.answers.innerHTML = answers
+    .map(
+      (answer, index) => `
+        <article class="answer-card ${reveal && answer.votes ? "winner" : ""}">
+          <div class="answer-index">${faNum(index + 1)}</div>
+          <p>${escapeHtml(answer.text)}</p>
+          ${
+            reveal
+              ? `<div class="answer-meta">${answer.avatar ? avatarSvg(answer.avatar, 36) : ""}<strong>${escapeHtml(answer.authorName || "")}</strong><span>${faNum(answer.votes)} رأی</span></div>`
+              : `<div class="muted">نویسنده بعد از رأی مشخص می‌شود</div>`
+          }
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function renderScores(state, finished = false) {
+  return renderScoreboard(state.roundScore, { finished });
 }
 
 function tickTimer() {
@@ -185,6 +210,7 @@ socket.on("fail", (message) => {
 
 socket.on("state", (state) => {
   showError("");
+  announceState(state);
   if (state.phase === "lobby") {
     showOnly("lobby");
     renderPlayers(state);
@@ -195,24 +221,39 @@ socket.on("state", (state) => {
     showOnly("finale");
     const ranked = [...state.players].sort((a, b) => b.score - a.score);
     els.winner.textContent = ranked[0] ? `${ranked[0].name} برنده امشب است` : "دورهمی تمام شد";
-    els.finalScores.innerHTML = renderScores(ranked);
+    els.finalScores.innerHTML = renderScores(state, true);
     return;
   }
 
-  if (state.game === "trivia" && (state.phase === "question" || state.phase === "reveal")) {
+  if (state.game === "trivia" && (state.phase === "question" || state.phase === "vote" || state.phase === "reveal")) {
     showOnly("trivia");
     els.progress.textContent = `سؤال ${faNum(state.currentIndex + 1)} از ${faNum(state.questionCount)}`;
     els.prompt.textContent = state.question.prompt;
-    renderChoices(state.question, state.phase === "reveal");
+    els.triviaStatus.classList.toggle("hidden", state.phase === "reveal");
+    if (state.phase !== "reveal") renderTriviaStatus(state);
+    renderTriviaAnswers(state);
     els.note.textContent = state.question.note || "";
     els.note.classList.toggle("hidden", state.phase !== "reveal");
-    const answered = state.players.filter((player) => player.answered).length;
-    els.answered.textContent =
-      state.phase === "question" ? `${faNum(answered)} نفر جواب داده‌اند` : "جواب درست مشخص شد";
-    els.next.classList.toggle("hidden", state.phase !== "reveal");
-    els.next.textContent = state.currentIndex >= state.questionCount - 1 ? "دیدن برنده‌ها" : "سؤال بعدی";
-    if (state.phase === "reveal") els.answered.innerHTML = renderScores(state.players);
-    startTimer(state.phase === "question" ? state.endsAt : null, 20000, els.timerBar);
+    const revealing = state.phase === "reveal";
+    els.liveScores.classList.toggle("hidden", revealing);
+    els.roundBanner.classList.toggle("hidden", !revealing);
+    els.triviaScores.classList.toggle("hidden", !revealing);
+    if (!revealing) els.liveScores.innerHTML = renderLiveTotals(state.players);
+    if (state.phase === "question") {
+      els.answered.textContent = `${faNum(state.answeredCount)} نفر جواب نوشته‌اند. متن جواب‌ها هنوز مخفی است.`;
+      els.next.textContent = "نمایش جواب‌ها";
+      startTimer(state.endsAt, 45000, els.timerBar);
+    } else if (state.phase === "vote") {
+      els.answered.textContent = `جواب‌ها بدون اسم آمده‌اند. ${faNum(state.voteCount)} از ${faNum(state.voteNeeded)} رأی ثبت شده.`;
+      els.next.textContent = "نمایش رأی‌ها";
+      startTimer(state.endsAt, 25000, els.timerBar);
+    } else {
+      els.answered.textContent = "";
+      els.roundBanner.textContent = winnerHeadline(state.roundScore, false, "سؤال");
+      els.triviaScores.innerHTML = renderScores(state);
+      els.next.textContent = state.currentIndex >= state.questionCount - 1 ? "دیدن برنده‌ها" : "سؤال بعدی";
+      startTimer(state.endsAt, 11000, els.timerBar);
+    }
     return;
   }
 
@@ -220,7 +261,7 @@ socket.on("state", (state) => {
     showOnly("pantomime");
     els.pantoProgress.textContent = `نوبت ${faNum(state.turn)} از ${faNum(state.turnCount)}`;
     els.actorCard.innerHTML = state.actor
-      ? `${avatarSvg(state.actor.avatar, 84)}<strong>${state.actor.name}</strong>`
+      ? `${avatarSvg(state.actor.avatar, 84)}<strong>${escapeHtml(state.actor.name)}</strong>`
       : "";
     if (state.phase === "acting") {
       els.pantoTitle.textContent = `${state.actor?.name || "بازیگر"} دارد پانتومیم می‌کند`;
@@ -235,12 +276,16 @@ socket.on("state", (state) => {
         .map(
           (guess) => `
             <div class="score-row">
-              <strong>${guess.name}</strong>
-              <span>${guess.text} ${guess.correct ? "✓" : ""}</span>
+              <strong>${escapeHtml(guess.name)}</strong>
+              <span>${escapeHtml(guess.text)} ${guess.correct ? "✓" : ""}</span>
             </div>
           `,
         )
         .join("");
+      els.pantoGuesses.insertAdjacentHTML(
+        "beforeend",
+        `<div class="round-banner">${escapeHtml(winnerHeadline(state.roundScore, false, "نوبت"))}</div>${renderScores(state)}`,
+      );
       els.pantoNext.textContent = state.turn >= state.turnCount ? "دیدن برنده‌ها" : "نفر بعد";
       startTimer(null, 60000, els.pantoTimer);
     }
@@ -272,7 +317,7 @@ socket.on("state", (state) => {
       els.drawTitle.textContent = "عنوان واقعی کدام است؟";
       els.drawHelp.textContent = "بازیکن‌ها روی گوشی رأی می‌دهند.";
       els.drawTitles.innerHTML = (state.titles || [])
-        .map((title) => `<div class="choice">${title.text}</div>`)
+        .map((title) => `<div class="choice">${escapeHtml(title.text)}</div>`)
         .join("");
       els.drawStatus.textContent = `${faNum(state.voteCount)} رأی ثبت شده`;
       els.drawNext.textContent = "نمایش جواب";
@@ -285,13 +330,13 @@ socket.on("state", (state) => {
         .map(
           (title) => `
             <div class="choice ${title.isReal ? "correct" : ""}">
-              ${title.text}
-              <small>${title.authorName || ""} · ${faNum(title.votes)} رأی</small>
+              ${escapeHtml(title.text)}
+              <small>${escapeHtml(title.authorName || "")} · ${faNum(title.votes)} رأی</small>
             </div>
           `,
         )
         .join("");
-      els.drawStatus.innerHTML = renderScores(state.players);
+      els.drawStatus.innerHTML = `<div class="round-banner">${escapeHtml(winnerHeadline(state.roundScore, false, "نقاشی"))}</div>${renderScores(state)}`;
       els.drawNext.textContent = state.drawIndex >= state.drawCount ? "دیدن برنده‌ها" : "نقاشی بعد";
       startTimer(null, 25000, els.drawTimer);
     }

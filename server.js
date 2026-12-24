@@ -10,11 +10,15 @@ import { DRAWFUL_PROMPTS, PANTOMIME_PROMPTS, pickOne } from "./prompts.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
-const QUESTION_MS = 20000;
+const QUESTION_MS = 45000;
+const TRIVIA_VOTE_MS = 25000;
+const TRIVIA_REVEAL_MS = 11000;
 const PANTOMIME_MS = 60000;
 const DRAW_MS = 80000;
 const TITLE_MS = 35000;
 const VOTE_MS = 25000;
+const TRIVIA_VOTE_POINTS = 500;
+const TRIVIA_WIN_BONUS = 300;
 const MAX_PLAYERS = 12;
 const ROOM_TTL_MS = 1000 * 60 * 60 * 4;
 const GAMES = new Set(["trivia", "pantomime", "drawful"]);
@@ -151,9 +155,58 @@ function publicPlayers(room) {
   }));
 }
 
+function roundScoreboard(room) {
+  if (room.phase !== "reveal" && room.phase !== "finished") return null;
+  const rows = [...room.players]
+    .map((player) => ({
+      id: player.id,
+      name: player.name,
+      avatar: player.avatar,
+      gain: player.lastGain || 0,
+      score: player.score || 0,
+    }))
+    .sort((a, b) => b.gain - a.gain || b.score - a.score || a.name.localeCompare(b.name, "fa"));
+  const maxGain = Math.max(0, ...rows.map((row) => row.gain));
+  const winners = maxGain > 0 ? rows.filter((row) => row.gain === maxGain) : [];
+  return {
+    maxGain,
+    winners: winners.map(({ id, name, avatar, gain }) => ({ id, name, avatar, gain })),
+    rows: rows.map((row, index) => ({
+      ...row,
+      rank: index + 1,
+      isRoundWinner: maxGain > 0 && row.gain === maxGain,
+    })),
+  };
+}
+
+function triviaAnswerList(room) {
+  return Object.entries(room.answers || {})
+    .filter(([, answer]) => answer?.text)
+    .map(([playerId, answer]) => ({
+      id: answer.id,
+      playerId,
+      text: answer.text,
+    }));
+}
+
+function triviaCanVote(room) {
+  const answers = triviaAnswerList(room);
+  if (!answers.length) return false;
+  return connectedPlayers(room).some((player) => answers.some((answer) => answer.playerId !== player.id));
+}
+
+function triviaEligibleVoters(room) {
+  const answers = triviaAnswerList(room);
+  return connectedPlayers(room).filter((player) => answers.some((answer) => answer.playerId !== player.id));
+}
+
 function playerAnswered(room, player) {
   if (room.game === "trivia" && room.phase === "question") {
-    return Boolean(room.answers[player.id]);
+    return Boolean(room.answers[player.id]?.text);
+  }
+  if (room.game === "trivia" && room.phase === "vote") {
+    const canVote = triviaAnswerList(room).some((answer) => answer.playerId !== player.id);
+    return !canVote || Boolean(room.triviaVotes?.[player.id]);
   }
   if (room.game === "pantomime" && room.phase === "acting") {
     return Boolean(room.pantomime?.guesses?.[player.id]);
@@ -193,6 +246,7 @@ function snapshot(room, viewer) {
     game: room.game,
     phase: room.phase,
     players: publicPlayers(room),
+    roundScore: roundScoreboard(room),
     endsAt: room.endsAt,
     you: you
       ? {
@@ -207,8 +261,21 @@ function snapshot(room, viewer) {
 
   if (room.game === "trivia") {
     const question = currentQuestion(room);
-    const showAnswer = room.phase === "reveal" || room.phase === "finished";
+    const showNames = room.phase === "reveal" || room.phase === "finished";
+    const showAnswers = room.phase === "vote" || showNames;
     const yourAnswer = you ? room.answers[you.id] : null;
+    const board = (room.triviaBoard || triviaAnswerList(room)).map((answer) => {
+      const author = room.players.find((player) => player.id === answer.playerId);
+      const votes = Object.values(room.triviaVotes || {}).filter((answerId) => answerId === answer.id).length;
+      return {
+        id: answer.id,
+        text: answer.text,
+        mine: Boolean(you && answer.playerId === you.id),
+        authorName: showNames ? author?.name || "" : null,
+        avatar: showNames ? author?.avatar || null : null,
+        votes: showNames ? votes : 0,
+      };
+    });
     return {
       ...base,
       questionCount: room.questions.length,
@@ -216,17 +283,26 @@ function snapshot(room, viewer) {
       question: question
         ? {
             prompt: question.prompt,
-            choices: question.choices,
-            note: showAnswer ? question.note : null,
-            answer: showAnswer ? question.answer : null,
+            note: showNames ? question.note : null,
           }
         : null,
+      answers: showAnswers
+        ? board.filter((answer) => (room.phase === "vote" && you ? !answer.mine : true))
+        : [],
+      hostAnswers: isHost && showAnswers ? board.map(({ mine, ...answer }) => answer) : [],
+      answeredCount: triviaAnswerList(room).length,
+      voteCount: Object.keys(room.triviaVotes || {}).length,
+      voteNeeded: room.phase === "vote" ? triviaEligibleVoters(room).length : 0,
       you: base.you
         ? {
             ...base.you,
-            choice: yourAnswer?.choice ?? null,
-            correct: showAnswer ? Boolean(yourAnswer?.correct) : null,
-            gain: showAnswer ? yourAnswer?.gain || 0 : 0,
+            text: yourAnswer?.text || "",
+            vote: room.triviaVotes?.[you.id] || null,
+            canVote: room.phase === "vote" && triviaAnswerList(room).some((answer) => answer.playerId !== you.id),
+            votes: showNames
+              ? Object.values(room.triviaVotes || {}).filter((answerId) => answerId === yourAnswer?.id).length
+              : 0,
+            gain: showNames ? you.lastGain || 0 : 0,
           }
         : null,
     };
@@ -347,45 +423,81 @@ function resetScores(room) {
   });
 }
 
-function revealTrivia(room) {
+function startTriviaVote(room) {
   if (room.phase !== "question") return;
   clearTimer(room);
-  const question = currentQuestion(room);
-  for (const player of room.players) {
-    const answer = room.answers[player.id];
+  room.triviaBoard = triviaAnswerList(room).sort(() => Math.random() - 0.5);
+  room.triviaVotes = {};
+  room.players.forEach((player) => {
     player.lastGain = 0;
     player.lastCorrect = false;
-    if (!answer) {
-      room.answers[player.id] = { choice: null, correct: false, gain: 0 };
-      continue;
-    }
-    const correct = answer.choice === question.answer;
-    const elapsed = Math.max(0, answer.at - room.questionStartedAt);
-    const remaining = Math.max(0, 1 - elapsed / QUESTION_MS);
-    const gain = correct ? Math.round(500 + remaining * 500) : 0;
-    answer.correct = correct;
-    answer.gain = gain;
+  });
+  if (!triviaCanVote(room)) {
+    revealTriviaVotes(room);
+    return;
+  }
+  room.phase = "vote";
+  schedule(room, TRIVIA_VOTE_MS, revealTriviaVotes);
+  emitRoom(room);
+}
+
+function revealTriviaVotes(room) {
+  if (room.phase !== "vote" && room.phase !== "question") return;
+  clearTimer(room);
+  if (!room.triviaBoard?.length) {
+    room.triviaBoard = triviaAnswerList(room);
+  }
+  const voteCounts = new Map();
+  for (const answer of room.triviaBoard) voteCounts.set(answer.id, 0);
+  for (const answerId of Object.values(room.triviaVotes || {})) {
+    if (voteCounts.has(answerId)) voteCounts.set(answerId, voteCounts.get(answerId) + 1);
+  }
+  const topVotes = Math.max(0, ...voteCounts.values());
+  for (const player of room.players) {
+    player.lastGain = 0;
+    player.lastCorrect = false;
+    const answer = room.answers[player.id];
+    if (!answer?.id) continue;
+    const votes = voteCounts.get(answer.id) || 0;
+    const gain = votes * TRIVIA_VOTE_POINTS + (votes > 0 && votes === topVotes ? TRIVIA_WIN_BONUS : 0);
     player.score += gain;
     player.lastGain = gain;
-    player.lastCorrect = correct;
+    player.lastCorrect = votes > 0;
   }
   room.phase = "reveal";
-  room.endsAt = null;
+  schedule(room, TRIVIA_REVEAL_MS, (current) => {
+    if (current.game === "trivia" && current.phase === "reveal") nextStep(current);
+  });
   emitRoom(room);
 }
 
 function startTriviaQuestion(room) {
   room.phase = "question";
   room.answers = {};
+  room.triviaVotes = {};
+  room.triviaBoard = [];
   room.questionStartedAt = Date.now();
-  schedule(room, QUESTION_MS, revealTrivia);
+  room.players.forEach((player) => {
+    player.lastGain = 0;
+    player.lastCorrect = false;
+  });
+  schedule(room, QUESTION_MS, startTriviaVote);
   emitRoom(room);
 }
 
-function maybeRevealTrivia(room) {
+function maybeStartTriviaVote(room) {
   const active = connectedPlayers(room);
   if (active.length === 0) return;
-  if (active.every((player) => room.answers[player.id])) revealTrivia(room);
+  if (active.every((player) => room.answers[player.id]?.text)) startTriviaVote(room);
+}
+
+function maybeRevealTriviaVotes(room) {
+  const voters = triviaEligibleVoters(room);
+  if (voters.length === 0) {
+    revealTriviaVotes(room);
+    return;
+  }
+  if (voters.every((player) => room.triviaVotes[player.id])) revealTriviaVotes(room);
 }
 
 function startPantomimeTurn(room) {
@@ -569,6 +681,8 @@ function startGame(room) {
     room.questions = pickQuestions(10);
     room.currentIndex = 0;
     room.answers = {};
+    room.triviaVotes = {};
+    room.triviaBoard = [];
     startTriviaQuestion(room);
     return;
   }
@@ -599,10 +713,15 @@ function startGame(room) {
 function nextStep(room) {
   if (room.game === "trivia") {
     if (room.phase === "question") {
-      revealTrivia(room);
+      startTriviaVote(room);
+      return;
+    }
+    if (room.phase === "vote") {
+      revealTriviaVotes(room);
       return;
     }
     if (room.phase !== "reveal") return;
+    clearTimer(room);
     if (room.currentIndex >= room.questions.length - 1) {
       room.phase = "finished";
       room.endsAt = null;
@@ -681,6 +800,8 @@ function createRoom(socket, game) {
     currentIndex: 0,
     phase: "lobby",
     answers: {},
+    triviaVotes: {},
+    triviaBoard: [],
     endsAt: null,
     questionStartedAt: 0,
     timer: null,
@@ -804,19 +925,34 @@ io.on("connection", (socket) => {
     startGame(room);
   });
 
-  socket.on("player:answer", ({ choice } = {}) => {
+  socket.on("player:answer", ({ text } = {}) => {
     const room = roomBySocket(socket);
     if (!room || room.game !== "trivia" || socket.data.role !== "player" || room.phase !== "question") {
       return;
     }
     const player = room.players.find((item) => item.id === socket.data.playerId);
-    if (!player || room.answers[player.id]) return;
-    const index = Number(choice);
-    if (!Number.isInteger(index) || index < 0 || index > 3) return;
-    room.answers[player.id] = { choice: index, at: Date.now(), correct: false, gain: 0 };
+    if (!player || room.answers[player.id]?.text) return;
+    const answer = cleanText(text, 80);
+    if (!answer) return;
+    room.answers[player.id] = { id: makeToken(), text: answer, at: Date.now() };
     room.touchedAt = Date.now();
     emitRoom(room);
-    maybeRevealTrivia(room);
+    maybeStartTriviaVote(room);
+  });
+
+  socket.on("player:trivia-vote", ({ answerId } = {}) => {
+    const room = roomBySocket(socket);
+    if (!room || room.game !== "trivia" || socket.data.role !== "player" || room.phase !== "vote") {
+      return;
+    }
+    const player = room.players.find((item) => item.id === socket.data.playerId);
+    if (!player || room.triviaVotes[player.id]) return;
+    const option = (room.triviaBoard || []).find((item) => item.id === answerId);
+    if (!option || option.playerId === player.id) return;
+    room.triviaVotes[player.id] = option.id;
+    room.touchedAt = Date.now();
+    emitRoom(room);
+    maybeRevealTriviaVotes(room);
   });
 
   socket.on("player:guess", ({ text } = {}) => {
@@ -921,7 +1057,8 @@ io.on("connection", (socket) => {
       const player = room.players.find((item) => item.id === socket.data.playerId);
       if (player && player.socketId === socket.id) player.connected = false;
       emitRoom(room);
-      if (room.game === "trivia" && room.phase === "question") maybeRevealTrivia(room);
+      if (room.game === "trivia" && room.phase === "question") maybeStartTriviaVote(room);
+      if (room.game === "trivia" && room.phase === "vote") maybeRevealTriviaVotes(room);
       if (room.game === "pantomime" && room.phase === "acting") maybeRevealPantomime(room);
       if (room.game === "drawful" && room.phase === "title") maybeStartVote(room);
       if (room.game === "drawful" && room.phase === "vote") maybeRevealDrawful(room);

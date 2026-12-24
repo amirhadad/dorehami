@@ -1,5 +1,8 @@
 import { AVATARS, avatarSvg } from "./avatars.js";
 import { bindDrawer } from "./canvas.js";
+import { announceState } from "./host-voice.js";
+import { renderScoreboard, winnerHeadline } from "./scores.js";
+import "./music.js";
 
 const socket = io();
 const params = new URLSearchParams(location.search);
@@ -23,7 +26,8 @@ const els = {
   waitHelp: document.getElementById("wait-help"),
   progress: document.getElementById("phone-progress"),
   prompt: document.getElementById("phone-prompt"),
-  choices: document.getElementById("phone-choices"),
+  answerInput: document.getElementById("answer-input"),
+  answerBtn: document.getElementById("answer-btn"),
   lock: document.getElementById("lock"),
   actorPrompt: document.getElementById("actor-prompt"),
   guessActor: document.getElementById("guess-actor"),
@@ -36,19 +40,26 @@ const els = {
   submitDraw: document.getElementById("submit-draw"),
   titleInput: document.getElementById("title-input"),
   titleBtn: document.getElementById("title-btn"),
+  voteTitle: document.getElementById("vote-title"),
   voteChoices: document.getElementById("vote-choices"),
+  voteLock: document.getElementById("vote-lock"),
   banner: document.getElementById("result-banner"),
   score: document.getElementById("score"),
+  roundBanner: document.getElementById("phone-round-banner"),
+  roundGain: document.getElementById("round-gain"),
+  scoreSummary: document.querySelector(".phone-score-summary"),
+  scoreboard: document.getElementById("phone-scoreboard"),
 };
 
 const GAME_WAIT = {
-  trivia: "سؤال‌ها روی صفحه بزرگ می‌آیند.",
+  trivia: "دانستنی روی صفحه بزرگ می‌آید. جواب بامزه را خودتان بنویسید.",
   pantomime: "وقتی نوبت شما شد، کلمه را فقط خودتان می‌بینید.",
   drawful: "اول همه نقاشی می‌کنند، بعد برای نقاشی هم عنوان جعلی می‌نویسند.",
 };
 
 let selectedAvatar = AVATARS[0].id;
 let drawingReady = false;
+let lastTriviaIndex = -1;
 const saved = JSON.parse(localStorage.getItem("dorehami-player") || "null");
 const drawer = bindDrawer(els.canvas, {
   onStroke: (stroke) => socket.emit("player:stroke", { stroke }),
@@ -61,6 +72,14 @@ if (saved?.avatar) selectedAvatar = saved.avatar;
 
 function faNum(value) {
   return String(value).replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[digit]);
+}
+
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function showError(message) {
@@ -132,13 +151,44 @@ socket.on("joined", ({ code, playerToken, playerId }) => {
   show("wait");
 });
 
+function showRoundResult(state, bannerText, bannerClass) {
+  show("result");
+  els.banner.className = bannerClass;
+  els.banner.textContent = bannerText;
+  els.score.textContent = faNum(state.you.score);
+  const revealing = state.phase === "reveal" || state.phase === "finished";
+  els.roundBanner.classList.toggle("hidden", !revealing);
+  els.scoreSummary.classList.toggle("hidden", !revealing);
+  els.scoreboard.classList.toggle("hidden", !revealing);
+  if (!revealing) {
+    els.roundBanner.textContent = "";
+    els.scoreboard.innerHTML = "";
+    return;
+  }
+  els.roundBanner.textContent =
+    state.phase === "finished"
+      ? "جمع امتیازها"
+      : winnerHeadline(
+          state.roundScore,
+          false,
+          state.game === "trivia" ? "سؤال" : state.game === "pantomime" ? "نوبت" : "نقاشی",
+        );
+  els.roundGain.textContent = faNum(state.you.gain || 0);
+  els.scoreboard.innerHTML = renderScoreboard(state.roundScore, {
+    youId: state.you.id,
+    finished: state.phase === "finished",
+  });
+}
+
 socket.on("state", (state) => {
   if (!state.you) return;
-  els.me.innerHTML = `${avatarSvg(state.you.avatar, 84)}<strong>${state.you.name}</strong>`;
+  announceState(state);
+  els.me.innerHTML = `${avatarSvg(state.you.avatar, 84)}<strong>${escapeHtml(state.you.name)}</strong>`;
   els.waitHelp.textContent = GAME_WAIT[state.game] || "نگاهتان به صفحه بزرگ باشد.";
 
   if (state.phase === "lobby") {
     drawingReady = false;
+    lastTriviaIndex = -1;
     show("wait");
     return;
   }
@@ -147,13 +197,32 @@ socket.on("state", (state) => {
     show("answer");
     els.progress.textContent = `سؤال ${faNum(state.currentIndex + 1)} از ${faNum(state.questionCount)}`;
     els.prompt.textContent = state.question.prompt;
-    els.choices.innerHTML = state.question.choices
+    if (lastTriviaIndex !== state.currentIndex) {
+      els.answerInput.value = state.you.text || "";
+      lastTriviaIndex = state.currentIndex;
+    } else if (state.you.text) {
+      els.answerInput.value = state.you.text;
+    }
+    els.answerInput.disabled = Boolean(state.you.answered);
+    els.answerBtn.disabled = Boolean(state.you.answered);
+    els.lock.classList.toggle("hidden", !state.you.answered);
+    return;
+  }
+
+  if (state.game === "trivia" && state.phase === "vote") {
+    if (!state.you.canVote) {
+      showRoundResult(state, "فعلاً جواب دیگری برای رأی دادن نیست. منتظر نتیجه بمانید.", "status-banner");
+      return;
+    }
+    show("vote");
+    els.voteTitle.textContent = "خنده‌دارترین جواب کدام است؟";
+    els.voteChoices.innerHTML = (state.answers || [])
       .map(
-        (choice, index) =>
-          `<button class="choice" data-choice="${index}" ${state.you.answered ? "disabled" : ""}>${choice}</button>`,
+        (answer) =>
+          `<button class="choice" data-answer="${answer.id}" ${state.you.answered ? "disabled" : ""}>${escapeHtml(answer.text)}</button>`,
       )
       .join("");
-    els.lock.classList.toggle("hidden", !state.you.answered);
+    els.voteLock.classList.toggle("hidden", !state.you.answered);
     return;
   }
 
@@ -183,10 +252,7 @@ socket.on("state", (state) => {
 
   if (state.game === "drawful" && state.phase === "title") {
     if (state.you.isArtist) {
-      show("result");
-      els.banner.className = "status-banner";
-      els.banner.textContent = "بقیه دارند برای نقاشی شما عنوان جعلی می‌نویسند.";
-      els.score.textContent = faNum(state.you.score);
+      showRoundResult(state, "بقیه دارند برای نقاشی شما عنوان جعلی می‌نویسند.", "status-banner");
     } else {
       show("title");
       els.titleBtn.disabled = Boolean(state.you.answered);
@@ -196,16 +262,15 @@ socket.on("state", (state) => {
 
   if (state.game === "drawful" && state.phase === "vote") {
     if (state.you.isArtist) {
-      show("result");
-      els.banner.className = "status-banner";
-      els.banner.textContent = "بقیه دارند حدس می‌زنند عنوان واقعی چیست.";
-      els.score.textContent = faNum(state.you.score);
+      showRoundResult(state, "بقیه دارند حدس می‌زنند عنوان واقعی چیست.", "status-banner");
     } else {
       show("vote");
+      els.voteTitle.textContent = "عنوان واقعی کدام است؟";
+      els.voteLock.classList.add("hidden");
       els.voteChoices.innerHTML = (state.titles || [])
         .map(
           (title) =>
-            `<button class="choice" data-title="${title.id}" ${state.you.answered ? "disabled" : ""}>${title.text}</button>`,
+            `<button class="choice" data-title="${title.id}" ${state.you.answered ? "disabled" : ""}>${escapeHtml(title.text)}</button>`,
         )
         .join("");
     }
@@ -213,38 +278,49 @@ socket.on("state", (state) => {
   }
 
   if (state.phase === "reveal" || state.phase === "finished") {
-    show("result");
-    els.score.textContent = faNum(state.you.score);
     if (state.phase === "finished") {
-      els.banner.className = "status-banner ok";
-      els.banner.textContent = `بازی تمام شد. امتیاز نهایی شما ${faNum(state.you.score)} است.`;
+      showRoundResult(
+        state,
+        `بازی تمام شد. امتیاز نهایی شما ${faNum(state.you.score)} است.`,
+        "status-banner ok",
+      );
       return;
     }
     if (state.game === "trivia") {
-      els.banner.className = `status-banner ${state.you.correct ? "ok" : "bad"}`;
-      els.banner.textContent = state.you.correct
-        ? `آفرین! ${faNum(state.you.gain)} امتیاز گرفتید.`
-        : "این یکی درست نبود. سؤال بعدی را محکم‌تر جواب بدهید.";
+      showRoundResult(
+        state,
+        state.you.gain
+          ? `جواب شما ${faNum(state.you.votes)} رأی آورد و ${faNum(state.you.gain)} امتیاز گرفتید. سؤال بعدی خودش می‌آید.`
+          : "این دور رأیی برای جواب شما نیامد. سؤال بعدی خودش می‌آید.",
+        `status-banner ${state.you.gain ? "ok" : ""}`,
+      );
       return;
     }
     if (state.game === "pantomime") {
-      els.banner.className = `status-banner ${state.you.correct || state.you.isActor ? "ok" : "bad"}`;
-      els.banner.textContent = state.you.isActor
-        ? `کلمه این نوبت «${state.prompt}» بود.`
-        : state.you.correct
-          ? `درست گفتید! ${faNum(state.you.gain)} امتیاز.`
-          : `جواب: ${state.prompt}`;
+      showRoundResult(
+        state,
+        state.you.isActor
+          ? `کلمه این نوبت «${state.prompt}» بود.`
+          : state.you.correct
+            ? `درست گفتید! ${faNum(state.you.gain)} امتیاز.`
+            : `جواب: ${state.prompt}`,
+        `status-banner ${state.you.correct || state.you.isActor ? "ok" : "bad"}`,
+      );
       return;
     }
-    els.banner.className = `status-banner ${state.you.correct || state.you.isArtist ? "ok" : "bad"}`;
-    els.banner.textContent = `عنوان واقعی: ${state.realPrompt || ""}`;
+    showRoundResult(
+      state,
+      `عنوان واقعی: ${state.realPrompt || ""}`,
+      `status-banner ${state.you.correct || state.you.isArtist ? "ok" : "bad"}`,
+    );
   }
 });
 
-els.choices.addEventListener("click", (event) => {
-  const button = event.target.closest(".choice");
-  if (!button || button.disabled) return;
-  socket.emit("player:answer", { choice: Number(button.dataset.choice) });
+els.answerBtn.addEventListener("click", () => {
+  socket.emit("player:answer", { text: els.answerInput.value });
+});
+els.answerInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") socket.emit("player:answer", { text: els.answerInput.value });
 });
 
 els.guessBtn.addEventListener("click", () => {
@@ -259,6 +335,10 @@ els.titleBtn.addEventListener("click", () => {
 els.voteChoices.addEventListener("click", (event) => {
   const button = event.target.closest(".choice");
   if (!button || button.disabled) return;
+  if (button.dataset.answer) {
+    socket.emit("player:trivia-vote", { answerId: button.dataset.answer });
+    return;
+  }
   socket.emit("player:vote", { titleId: button.dataset.title });
 });
 

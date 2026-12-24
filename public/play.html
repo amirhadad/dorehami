@@ -45,9 +45,13 @@
 
       <section id="answer" class="phone-card hidden">
         <div class="eyebrow" id="phone-progress">سؤال</div>
-        <h2 id="phone-prompt">جواب را انتخاب کنید</h2>
-        <div id="phone-choices" class="choice-grid"></div>
-        <div id="lock" class="status-banner hidden">جواب شما ثبت شد. منتظر بقیه بمانید.</div>
+        <h2 id="phone-prompt">جواب بامزه‌تان را بنویسید</h2>
+        <label class="field">
+          جواب شما
+          <input id="answer-input" maxlength="80" placeholder="یک جواب خنده‌دار بنویسید" />
+        </label>
+        <button id="answer-btn" class="btn btn-gold" style="width:100%">ثبت جواب</button>
+        <div id="lock" class="status-banner hidden">جواب شما ثبت شد. متن جواب روی صفحه بزرگ نمی‌آید.</div>
       </section>
 
       <section id="actor" class="phone-card hidden">
@@ -94,13 +98,25 @@
 
       <section id="vote" class="phone-card hidden">
         <div class="eyebrow">رأی</div>
-        <h2>عنوان واقعی کدام است؟</h2>
+        <h2 id="vote-title">عنوان واقعی کدام است؟</h2>
         <div id="vote-choices" class="choice-grid"></div>
+        <div id="vote-lock" class="status-banner hidden">رأی شما ثبت شد.</div>
       </section>
 
       <section id="result" class="phone-card hidden">
         <div id="result-banner" class="status-banner"></div>
-        <p class="muted">امتیاز شما: <strong id="score">۰</strong></p>
+        <div id="phone-round-banner" class="round-banner hidden"></div>
+        <div class="phone-score-summary hidden">
+          <div>
+            <span class="muted">امتیاز این دور</span>
+            <strong id="round-gain">۰</strong>
+          </div>
+          <div>
+            <span class="muted">جمع امتیاز</span>
+            <strong id="score">۰</strong>
+          </div>
+        </div>
+        <div id="phone-scoreboard" class="scoreboard hidden"></div>
       </section>
     </main>
     <script src="/socket.io/socket.io.js"></script>
